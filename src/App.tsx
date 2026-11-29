@@ -29,6 +29,11 @@ import {
 import { analyseFloodPhotos } from './utils/analysePhotos';
 import { draftClaimPack, researchFloodClaim } from './utils/claimAgent';
 import {
+  buildDemoAnalysis,
+  buildDemoClaimPack,
+  buildDemoFormDefaults,
+} from './utils/demoData';
+import {
   CachedClaimResponse,
   CacheHitSource,
   buildClaimCacheKey,
@@ -81,6 +86,7 @@ function getInitialLanguage(): Language {
 export default function App() {
   const [step, setStep] = useState<AppStep>('landing');
   const [language, setLanguage] = useState<Language>(getInitialLanguage);
+  const [isDemoMode, setIsDemoMode] = useState(false);
 
   const [photos, setPhotos] = useState<UploadedPhoto[]>([]);
   const [isLoadingSamples, setIsLoadingSamples] = useState(false);
@@ -191,7 +197,21 @@ export default function App() {
     };
   }, []);
 
+  function createEmptyClaimForm(lang: Language): ClaimFormData {
+    return {
+      claimantName: '',
+      address: '',
+      state: 'Selangor',
+      floodDate: getTodayDateString(),
+      phone: '',
+      claimRoutes: ['Government flood aid'],
+      insurerName: '',
+      outputLanguage: DEFAULT_OUTPUT_LANGUAGE[lang],
+    };
+  }
+
   function handleAddPhotos(newPhotos: UploadedPhoto[]) {
+    setIsDemoMode(false);
     setPhotos((prev) => [...prev, ...newPhotos]);
     setAnalysis(null);
     setAnalysisError(null);
@@ -204,6 +224,7 @@ export default function App() {
   }
 
   function handleRemovePhoto(id: string) {
+    setIsDemoMode(false);
     setPhotos((prev) => prev.filter((photo) => photo.id !== id));
     setAnalysis(null);
     setAnalysisError(null);
@@ -238,16 +259,37 @@ export default function App() {
     navigateTo('landing');
   }
 
+  function handleStartScanning() {
+    if (isDemoMode) {
+      setIsDemoMode(false);
+      setPhotos([]);
+      setAnalysis(null);
+      setAnalysisError(null);
+      setClaimPack(null);
+      setResearchSources([]);
+      setClaimForm(createEmptyClaimForm(language));
+      setCurrentSavedPackId(null);
+      setInitialCheckedDocs({});
+      setInitialCheckedActions({});
+      setItemEditHistory([]);
+      setInitialEstimate(null);
+    }
+    navigateTo('scan');
+  }
+
   async function handleTrySamplePhotos() {
     if (isLoadingSamples) return;
     setIsLoadingSamples(true);
     setSampleError(null);
     try {
       const samplePhotos = await loadSampleFloodPhotos();
+      setIsDemoMode(true);
       setPhotos(samplePhotos);
       setAnalysis(null);
       setAnalysisError(null);
       setClaimPack(null);
+      setResearchSources([]);
+      setClaimForm(buildDemoFormDefaults(language, getTodayDateString()));
       setCurrentSavedPackId(null);
       setInitialCheckedDocs({});
       setInitialCheckedActions({});
@@ -289,6 +331,30 @@ export default function App() {
     setAnalysisError(null);
 
     try {
+      if (isDemoMode) {
+        const prefersReduced =
+          typeof window !== 'undefined' &&
+          window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        await new Promise((resolve) =>
+          window.setTimeout(resolve, prefersReduced ? 120 : 1400),
+        );
+        const demoResult = buildDemoAnalysis(language, photos);
+        const baseMin = demoResult.items.reduce((sum, it) => sum + it.estimatedMinRM, 0);
+        const baseMax = demoResult.items.reduce((sum, it) => sum + it.estimatedMaxRM, 0);
+        setAnalysis(demoResult);
+        setAnalysisRunId((prev) => prev + 1);
+        setClaimPack(null);
+        setItemEditHistory([]);
+        setInitialEstimate({
+          minRM: baseMin,
+          maxRM: baseMax,
+          itemCount: demoResult.items.length,
+          recordedAt: new Date().toISOString(),
+        });
+        setDebugCacheSource('cached');
+        return;
+      }
+
       const outcome = await analyseFloodPhotos(photos, language);
       const baseMin = outcome.result.items.reduce((sum, it) => sum + it.estimatedMinRM, 0);
       const baseMax = outcome.result.items.reduce((sum, it) => sum + it.estimatedMaxRM, 0);
@@ -455,10 +521,15 @@ export default function App() {
   }
 
   function handleOpenClaimStep() {
-    setClaimForm((prev) => ({
-      ...prev,
-      outputLanguage: prev.claimantName ? prev.outputLanguage : DEFAULT_OUTPUT_LANGUAGE[language],
-    }));
+    setClaimForm((prev) => {
+      if (isDemoMode && !prev.claimantName.trim()) {
+        return buildDemoFormDefaults(language, prev.floodDate || getTodayDateString());
+      }
+      return {
+        ...prev,
+        outputLanguage: prev.claimantName ? prev.outputLanguage : DEFAULT_OUTPUT_LANGUAGE[language],
+      };
+    });
     setClaimView(claimPack ? 'agent' : 'form');
     navigateTo('claim');
   }
@@ -501,6 +572,27 @@ export default function App() {
     });
 
     try {
+      if (isDemoMode) {
+        const prefersReduced =
+          typeof window !== 'undefined' &&
+          window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+        const stepDelay = prefersReduced ? 60 : 320;
+        const { claimPack: demoPack, sources: demoSources } = buildDemoClaimPack(
+          claimForm,
+          analysis,
+        );
+        await new Promise((r) => window.setTimeout(r, stepDelay));
+        setResearchSources(demoSources);
+        setAgentProgress({ stage1: 'done', stage2: 'active', stage3: 'pending' });
+        await new Promise((r) => window.setTimeout(r, stepDelay));
+        setAgentProgress({ stage1: 'done', stage2: 'done', stage3: 'active' });
+        await new Promise((r) => window.setTimeout(r, stepDelay));
+        setAgentProgress({ stage1: 'done', stage2: 'done', stage3: 'done' });
+        setClaimPack(demoPack);
+        setDebugCacheSource('cached');
+        return;
+      }
+
       const cacheKey = await buildClaimCacheKey(claimForm, analysis);
       if (!isNoCacheEnabled()) {
         const cached = readLocalCache<CachedClaimResponse>(cacheKey, isValidCachedClaim);
@@ -679,6 +771,7 @@ export default function App() {
   function handleOpenSavedPack(pack: SavedClaimPack) {
     const packMin = pack.analysis.items.reduce((sum, it) => sum + it.estimatedMinRM, 0);
     const packMax = pack.analysis.items.reduce((sum, it) => sum + it.estimatedMaxRM, 0);
+    setIsDemoMode(false);
     setClaimForm(pack.form);
     setPhotos(pack.photos);
     setAnalysis(pack.analysis);
@@ -754,7 +847,7 @@ export default function App() {
           isLoadingSamples={isLoadingSamples}
           sampleError={sampleError}
           savedPacks={savedPacks}
-          onStartScanning={() => navigateTo('scan')}
+          onStartScanning={handleStartScanning}
           onTrySamplePhotos={handleTrySamplePhotos}
           onOpenSavedPack={handleOpenSavedPack}
           onDeleteSavedPack={handleDeleteSavedPack}
