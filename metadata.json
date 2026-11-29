@@ -1,0 +1,10 @@
+{
+  "name": "Banjir.ai",
+  "description": "Turn photos of a flood-damaged home into a ready-to-submit insurance or government aid claim.",
+  "requestFramePermissions": [
+    "camera"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
