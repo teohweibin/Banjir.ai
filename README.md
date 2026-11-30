@@ -2,6 +2,8 @@
 
 > Turn photos of a flood-damaged Malaysian home into a ready-to-submit insurance or government aid claim pack.
 
+**Live demo:** [banjirai-lac.vercel.app](https://banjirai-lac.vercel.app/). Click **Try with sample photos** to walk through the full flow (no sign-up, no API key needed).
+
 Banjir.ai guides flood-affected households through documenting room damage, reviewing an itemised RM loss valuation, and assembling an actionable claim pack tailored to Malaysian insurance/takaful policies and federal/state flood assistance (such as NADMA Bantuan Wang Ihsan, JKM, and Pejabat Daerah).
 
 ---
@@ -72,7 +74,12 @@ Banjir.ai guides flood-affected households through documenting room damage, revi
 │   ├── App.tsx
 │   ├── index.css                # Tailwind v4 theme, glass surfaces & A4 print styles
 │   └── main.tsx
-├── server.ts                    # Express server + Gemini API endpoints + Vite middleware
+├── api/
+│   └── index.ts                 # Vercel serverless entry for /api/*
+├── server/
+│   └── api.ts                   # Express app with the Gemini API endpoints
+├── server.ts                    # Local dev/production server (API + Vite middleware)
+├── vercel.json                  # Vercel build, rewrites & function settings
 ├── .env.example
 ├── metadata.json
 ├── package.json
@@ -128,11 +135,15 @@ npm run build    # Build client bundle into dist/
 NODE_ENV=production npm run start
 ```
 
+### Deploying to Vercel
+
+The app is deployed at [banjirai-lac.vercel.app](https://banjirai-lac.vercel.app/). Import the repo into Vercel and it picks up `vercel.json` automatically. Add `GEMINI_API_KEY` under **Project → Settings → Environment Variables** to enable live photo analysis; without it, only Demo Mode works.
+
 ---
 
 ## API Endpoints
 
-All endpoints are served by `server.ts`:
+All endpoints are defined in `server/api.ts` (served by `server.ts` locally and by `api/index.ts` on Vercel):
 
 | Method | Endpoint | Purpose |
 | :--- | :--- | :--- |
